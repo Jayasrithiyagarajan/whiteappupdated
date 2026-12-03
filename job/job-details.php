@@ -788,9 +788,10 @@ endif; ?>
     <?php
 // Fetch uploaded documents from the database
 include_once __DIR__ . '/doc_names.php';
+include_once __DIR__ . '/doc_upload_config.php';
 ensure_doc_name_columns($conn);
 $project_no = $data['project_no'];
-$query = "SELECT * FROM documents WHERE project_no = ? ORDER BY uploaded_at DESC";
+$query = "SELECT * FROM documents WHERE project_no = ? ORDER BY uploaded_at DESC, id ASC";
 $stmt = $conn->prepare($query);
 $stmt->bind_param("s", $project_no);
 $stmt->execute();
@@ -814,8 +815,8 @@ foreach ($documents as $doc) {
                 <h5 class="mb-0">Total Documents Uploaded: <span class="badge bg-primary" id="total-docs-badge"><?php echo $total_docs; ?></span></h5>
             </div>
             
-            <div class="row">
-    <?php foreach ($documents as $doc): ?>
+            <div class="row" <?php if ($total_docs > 8): ?>style="max-height: 75vh; overflow-y: auto;"<?php endif; ?>>
+    <?php $docSeq = 0; foreach ($documents as $doc): ?>
         <?php for ($i = 1; $i <= 10; $i++): ?>
             <?php if (!empty($doc["file_$i"])):
                 $filePath = "../uploads/" . htmlspecialchars($doc['project_no']) . "/" . htmlspecialchars($doc["file_$i"]);
@@ -828,7 +829,7 @@ foreach ($documents as $doc) {
                         <div class="card-header d-flex justify-content-between align-items-center py-2">
                             <div>
                                 <i class="<?php echo getFileIcon($doc["file_$i"]); ?> mr-2"></i>
-                                <strong>Document <?php echo $i; ?></strong>
+                                <strong>Document <?php echo ++$docSeq; ?></strong>
                             </div>
                         </div>
                         <div class="card-body p-3">
@@ -843,9 +844,11 @@ foreach ($documents as $doc) {
            class="text-primary">
             <i class="fas fa-download"></i>
         </a>
-        <a href="<?php echo $filePath; ?>" target="_blank" class="text-secondary">
+        <?php if (!in_array(strtolower(pathinfo($doc["file_$i"], PATHINFO_EXTENSION)), ['zip', 'rar', '7z'], true)): ?>
+        <a href="<?php echo $filePath; ?>" target="_blank" class="text-secondary" title="View">
     <i class="fas fa-eye"></i>
 </a>
+        <?php endif; ?>
         <?php if (in_array($userRole, ['inspector', 'admin'], true)): ?>
         <a href="#" class="text-danger delete-doc-btn" title="Delete this document"
            data-id="<?php echo (int)$doc['id']; ?>" data-slot="<?php echo $i; ?>"
@@ -940,6 +943,7 @@ function getFileIcon($filename)
             return 'far fa-file-excel text-success';
         case 'zip':
         case 'rar':
+        case '7z':
             return 'far fa-file-archive text-warning';
         default:
             return 'far fa-file-alt text-secondary';
@@ -1122,6 +1126,7 @@ endif; ?>
     $result = $stmt->get_result();
 
     if ($result->num_rows > 0) {
+        $tblSeq = 0;
         while ($document = $result->fetch_assoc()) {
             // Loop through file columns (file_1 to file_10)
             for ($i = 1; $i <= 10; $i++) {
@@ -1134,7 +1139,7 @@ endif; ?>
 ?>
                                     <tr>
                                         <td class="bold">#<?php echo htmlspecialchars($document['id']); ?></td>
-                                        <td>Uploaded Document (File <?php echo $i; ?>)<?php if (!empty($document["doc_name_$i"])): ?><br><strong><?php echo htmlspecialchars($document["doc_name_$i"]); ?></strong><?php endif; ?></td>
+                                        <td>Uploaded Document (File <?php echo ++$tblSeq; ?>)<?php if (!empty($document["doc_name_$i"])): ?><br><strong><?php echo htmlspecialchars($document["doc_name_$i"]); ?></strong><?php endif; ?></td>
                                         <td><?php echo date('F d, Y', strtotime($uploadedAt)); ?></td>
                                         <td><?php echo htmlspecialchars($uploadedBy); ?></td>
                                         <td>Uploaded</td>
@@ -1528,206 +1533,177 @@ document.addEventListener("DOMContentLoaded", function() {
 
 
 <script>
-$(document).ready(function() {
-    // Update file input label and show selected files with preview
-    $('#documentUpload').on('change', function() {
-        var files = $(this)[0].files;
-        var fileList = $('#fileList');
-        fileList.empty();
-        
-        if (files.length === 0) {
-            $('.custom-file-label').text('Choose files');
-            return;
-        }
-        
-        if (files.length > 10) {
-            alert('You can upload a maximum of 10 files at once.');
-            $(this).val('');
-            $('.custom-file-label').text('Choose files');
-            return;
-        }
-        
-        // Create preview container
-        var previewContainer = $('<div class="file-preview-container mt-3"></div>');
-        fileList.append(previewContainer);
-        
-        // Check each file
-        var validFilesCount = 0;
-        var maxSize = 5 * 1024 * 1024; // 5MB
-        
-        for (var i = 0; i < files.length; i++) {
-            var file = files[i];
-            var filePreview = $('<div class="file-preview mb-2 p-2 border rounded"></div>');
-            var isValid = true;
-            var errorMessage = '';
-            
-            // File info
-            var fileInfo = $('<div class="file-info"></div>');
-            fileInfo.append('<strong>' + (i+1) + '. ' + file.name + '</strong>');
-            fileInfo.append('<span class="file-size ml-2">(' + formatFileSize(file.size) + ')</span>');
-            
-            // Check file type
-            var allowedTypes = ['image/jpeg', 'image/png', 'application/pdf'];
-            if (!allowedTypes.includes(file.type) && 
-                !file.name.match(/\.(jpg|jpeg|png|pdf)$/i)) {
-                errorMessage = 'Invalid file type';
-                isValid = false;
-            }
-            
-            // Check file size
-            if (file.size > maxSize) {
-                errorMessage = 'File too large (max 5MB)';
-                isValid = false;
-            }
-            
-            // Add status icon
-            var statusIcon = $('<span class="status-icon ml-2"></span>');
-            if (isValid) {
-                statusIcon.html('<i class="fas fa-check-circle text-success"></i>');
-                validFilesCount++;
-            } else {
-                statusIcon.html('<i class="fas fa-times-circle text-danger"></i> ' + errorMessage);
-            }
-            
-            fileInfo.append(statusIcon);
-            filePreview.append(fileInfo);
+// ===== Upload dialog: any number of files (sent one by one), JPG / PNG / PDF / ZIP / RAR / 7Z =====
+$(document).ready(function () {
+    var LIMITS  = <?php echo json_encode(doc_upload_limits_for_js()); ?>;
+    var ARCHIVE = ['zip', 'rar', '7z'];
+    var items = [];                 // {file, name, err, status: ready|uploading|done|error, msg, pct}
+    var uploading = false, anyUploaded = false, batchAt = '';
+    var $input = $('#documentUpload'), $list = $('#fileList');
 
-            // Name box for this document (posted as doc_names[], same order as the files)
-            if (isValid) {
-                filePreview.append('<div class="mt-2"><label class="small mb-1">Document name</label>' +
-                    '<textarea name="doc_names[]" class="form-control form-control-sm" rows="2" maxlength="255" ' +
-                    'placeholder="Enter a name for this document"></textarea></div>');
-            } else {
-                filePreview.append('<input type="hidden" name="doc_names[]" value="">');   // keeps the order aligned
-            }
-            
-            // Add thumbnail preview for images
-            if (file.type.match('image.*') && isValid) {
-                var reader = new FileReader();
-                reader.onload = function(e) {
-                    var imgPreview = $('<div class="image-preview mt-2 text-center"><img src="' + e.target.result + 
-                                     '" class="img-thumbnail" style="max-height:100px;"></div>');
-                    filePreview.append(imgPreview);
-                }
-                reader.readAsDataURL(file);
-            } else if (file.type === 'application/pdf' && isValid) {
-                filePreview.append('<div class="pdf-preview mt-2 text-center"><i class="far fa-file-pdf text-danger fa-3x"></i></div>');
-            }
-            
-            previewContainer.append(filePreview);
-        }
-        
-        // Update label
-        if (validFilesCount === 0) {
-            $('.custom-file-label').text('Choose files');
-        } else if (validFilesCount === 1) {
-            $('.custom-file-label').text('1 file selected');
-        } else {
-            $('.custom-file-label').text(validFilesCount + ' files selected');
-        }
-        
-        // Show validation summary
-        if (validFilesCount < files.length) {
-            fileList.append('<div class="alert alert-warning mt-2">Some files are invalid and won\'t be uploaded</div>');
-        }
-    });
-    
-    // Format file size
-    function formatFileSize(bytes) {
-        if (bytes === 0) return '0 Bytes';
-        const k = 1024;
-        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    function esc(s) { return $('<div>').text(s).html(); }
+    function ext(n) { var m = /\.([^.]+)$/.exec(n); return m ? m[1].toLowerCase() : ''; }
+    function fmt(b) {
+        if (!b) return '0 KB';
+        var k = 1024, u = ['B', 'KB', 'MB', 'GB'], i = Math.min(3, Math.floor(Math.log(b) / Math.log(k)));
+        return parseFloat((b / Math.pow(k, i)).toFixed(1)) + ' ' + u[i];
     }
-    
-    // Upload button click handler
-    $("#uploadBtn").click(function() {
-        var files = $('#documentUpload')[0].files;
-        if (files.length === 0) {
-            alert('Please select at least one file to upload');
-            return;
-        }
-        
-        // Create loading state
-        var btn = $(this);
-        var originalText = btn.html();
-        btn.html('<i class="fas fa-spinner fa-spin"></i> Uploading...').prop('disabled', true);
-        
-        // Show progress container
-        var progressContainer = $('<div class="upload-progress-container mt-3"></div>');
-        $('#fileList').append(progressContainer);
-        
-        var formData = new FormData($("#uploadForm")[0]);
-        
-        // Add debug info
-        console.log("FormData contents:");
-        for (var pair of formData.entries()) {
-            console.log(pair[0] + ': ', pair[1]);
-        }
-        
-        $.ajax({
-            url: "upload_documents.php",
-            type: "POST",
-            data: formData,
-            contentType: false,
-            processData: false,
-            xhr: function() {
-                var xhr = new window.XMLHttpRequest();
-                xhr.upload.addEventListener("progress", function(evt) {
-                    if (evt.lengthComputable) {
-                        var percentComplete = Math.round((evt.loaded / evt.total) * 100);
-                        progressContainer.html('<div class="progress">' +
-                            '<div class="progress-bar progress-bar-striped progress-bar-animated" ' +
-                            'style="width:' + percentComplete + '%">' + percentComplete + '%</div></div>' +
-                            '<div class="upload-status small mt-2">Uploading files...</div>');
-                    }
-                }, false);
-                return xhr;
-            },
-            success: function(response) {
-                console.log("Server response:", response); // Debug response
-                
-                try {
-                    var data = typeof response === 'object' ? response : JSON.parse(response);
-                    
-                    if (data.success) {
-                        progressContainer.html('<div class="alert alert-success">' + 
-                            data.message + ' ' + data.uploaded_count + ' files uploaded successfully.</div>');
-                        
-                        // Refresh page after delay
-                        setTimeout(function() {
-                            $('#uploadModal').modal('hide');
-                            location.reload();
-                        }, 1500);
-                    } else {
-                        progressContainer.html('<div class="alert alert-danger">Error: ' + 
-                            (data.message || 'Unknown error occurred') + '</div>');
-                        btn.html(originalText).prop('disabled', false);
-                    }
-                } catch (e) {
-                    console.error("Error parsing response:", e);
-                    progressContainer.html('<div class="alert alert-danger">Error parsing server response: ' + 
-                        response + '</div>');
-                    btn.html(originalText).prop('disabled', false);
-                }
-            },
-            error: function(xhr, status, error) {
-                console.error("Upload error:", status, error);
-                progressContainer.html('<div class="alert alert-danger">Upload failed: ' + 
-                    error + ' (Status: ' + xhr.status + ')</div>');
-                btn.html(originalText).prop('disabled', false);
-            }
+    function check(f) {
+        var e = ext(f.name);
+        if (LIMITS.exts.indexOf(e) < 0) return 'File type .' + e + ' is not allowed';
+        if (f.size === 0) return 'File is empty';
+        var lim = ARCHIVE.indexOf(e) >= 0 ? LIMITS.archive : LIMITS.normal;
+        if (f.size > lim) return 'Too large (max ' + fmt(lim) + ')';
+        return '';
+    }
+    function icon(e) {
+        if (e === 'pdf') return 'far fa-file-pdf text-danger';
+        if (ARCHIVE.indexOf(e) >= 0) return 'far fa-file-archive text-warning';
+        return 'far fa-file-image text-primary';
+    }
+    function statusHtml(it) {
+        if (it.err) return '<span class="text-danger"><i class="fas fa-times-circle"></i> ' + esc(it.err) + '</span>';
+        if (it.status === 'uploading') return '<span class="text-primary"><i class="fas fa-spinner fa-spin"></i> ' + (it.pct || 0) + '%</span>';
+        if (it.status === 'done') return '<span class="text-success"><i class="fas fa-check-circle"></i> Uploaded</span>';
+        if (it.status === 'error') return '<span class="text-danger"><i class="fas fa-exclamation-circle"></i> ' + esc(it.msg || 'Failed') + '</span>';
+        return '';
+    }
+    function setStatus(i) { $list.find('.file-row[data-i="' + i + '"] .row-status').html(statusHtml(items[i])); }
+
+    function summary() {
+        var ok = items.filter(function (x) { return !x.err && x.status !== 'done'; }).length;
+        var bad = items.filter(function (x) { return x.err; }).length;
+        var total = items.filter(function (x) { return !x.err; }).reduce(function (s, x) { return s + x.file.size; }, 0);
+        $('.custom-file-label').text(items.length ? items.length + ' file(s) selected' : 'Choose files');
+        $('#uploadSummary').html(items.length
+            ? '<strong>' + ok + '</strong> ready to upload (' + fmt(total) + ')' + (bad ? ', <span class="text-danger">' + bad + ' cannot be uploaded</span>' : '')
+            : '');
+    }
+
+    function render() {
+        var html = [];
+        items.forEach(function (it, i) {
+            var e = ext(it.file.name);
+            html.push('<div class="file-row border rounded p-2 mb-2" data-i="' + i + '">' +
+                '<div class="d-flex align-items-start">' +
+                '<i class="' + icon(e) + ' fa-lg mr-2 mt-1"></i>' +
+                '<div class="flex-grow-1" style="min-width:0">' +
+                '<div class="d-flex justify-content-between align-items-center">' +
+                '<div class="text-truncate" title="' + esc(it.file.name) + '"><strong>' + (i + 1) + '. ' + esc(it.file.name) + '</strong> <span class="text-muted">(' + fmt(it.file.size) + ')</span></div>' +
+                '<div class="text-nowrap ml-2"><span class="row-status">' + statusHtml(it) + '</span> ' +
+                '<button type="button" class="btn btn-sm btn-link text-danger rm-file p-0 ml-2" title="Remove" ' + (uploading ? 'disabled' : '') + '><i class="fas fa-trash-alt"></i></button></div></div>' +
+                (it.err ? '' : '<textarea class="form-control form-control-sm doc-name mt-1" rows="1" maxlength="255" placeholder="Document name (optional)">' + esc(it.name) + '</textarea>') +
+                '</div></div></div>');
         });
+        $list.html(html.join(''));
+        summary();
+    }
+
+    // choose files (can be chosen several times - from different folders - the list grows)
+    $input.on('change', function () {
+        var have = {};
+        items.forEach(function (x) { have[x.file.name + '|' + x.file.size + '|' + x.file.lastModified] = 1; });
+        Array.prototype.forEach.call(this.files, function (f) {
+            var k = f.name + '|' + f.size + '|' + f.lastModified;
+            if (have[k]) return;
+            have[k] = 1;
+            items.push({ file: f, name: '', err: check(f), status: 'ready', msg: '', pct: 0 });
+        });
+        $input.val('');
+        render();
     });
-    
-    // Reset form when modal is closed
-    $('#uploadModal').on('hidden.bs.modal', function() {
+    $list.on('input', 'textarea.doc-name', function () { items[$(this).closest('.file-row').data('i')].name = this.value; });
+    $list.on('click', '.rm-file', function () {
+        if (uploading) return;
+        items.splice($(this).closest('.file-row').data('i'), 1);
+        render();
+    });
+
+    function setProgress(done, total, text) {
+        var pct = total ? Math.round(done * 100 / total) : 0;
+        $('#uploadProgress').show().html('<div class="progress"><div class="progress-bar progress-bar-striped progress-bar-animated" style="width:' + pct + '%">' + pct + '%</div></div>' +
+            '<div class="small mt-1">' + text + '</div>');
+    }
+
+    function sendOne(it) {
+        return new Promise(function (resolve) {
+            var fd = new FormData();
+            fd.append('project_no', $('#uploadForm input[name="project_no"]').val());
+            fd.append('document', it.file);
+            fd.append('doc_name', it.name);
+            if (batchAt) fd.append('batch_at', batchAt);
+            $.ajax({
+                url: 'upload_documents.php', type: 'POST', data: fd, contentType: false, processData: false, dataType: 'json',
+                xhr: function () {
+                    var x = new XMLHttpRequest();
+                    x.upload.addEventListener('progress', function (ev) {
+                        if (ev.lengthComputable) { it.pct = Math.round(ev.loaded * 100 / ev.total); setStatus(items.indexOf(it)); }
+                    });
+                    return x;
+                },
+                success: function (r) { resolve(r || { success: false, message: 'Empty reply from the server' }); },
+                error: function (x) {
+                    if (x.responseJSON) return resolve(x.responseJSON);
+                    resolve({ success: false, message: 'Server error (' + (x.status || 'no connection') + '). The file may be larger than the server allows.' });
+                }
+            });
+        });
+    }
+
+    $('#uploadBtn').on('click', async function () {
+        if (uploading) return;
+        var todo = items.filter(function (x) { return !x.err && x.status !== 'done'; });
+        if (!todo.length) { alert('Please choose at least one valid file to upload.'); return; }
+
+        var btn = $(this), label = btn.html();
+        uploading = true;
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Uploading...');
+        $('#uploadModal .close, #uploadModal [data-dismiss="modal"]').prop('disabled', true);
+        $('.rm-file, #documentUpload').prop('disabled', true);
+        $('.custom-file-label').addClass('disabled');
+
+        var done = 0, failed = 0, stopped = false;
+        for (var n = 0; n < todo.length; n++) {
+            var it = todo[n], idx = items.indexOf(it);
+            it.status = 'uploading'; it.pct = 0; setStatus(idx);
+            setProgress(done + failed, todo.length, 'Uploading ' + (done + failed + 1) + ' of ' + todo.length + ': ' + esc(it.file.name));
+            var r = await sendOne(it);
+            if (r.success) {
+                it.status = 'done'; done++; anyUploaded = true;
+                if (!batchAt && r.uploaded_at) batchAt = r.uploaded_at;
+            } else {
+                it.status = 'error'; it.msg = r.message || 'Failed'; failed++;
+                if (r.expired) { stopped = true; setStatus(idx); alert(it.msg); break; }
+            }
+            setStatus(idx);
+        }
+
+        uploading = false;
+        $('#uploadModal .close, #uploadModal [data-dismiss="modal"]').prop('disabled', false);
+        $('.rm-file, #documentUpload').prop('disabled', false);
+        $('.custom-file-label').removeClass('disabled');
+        btn.prop('disabled', false).html(label);
+
+        if (!failed && !stopped) {
+            setProgress(1, 1, '<span class="text-success"><i class="fas fa-check-circle"></i> ' + done + ' file(s) uploaded.</span>');
+            setTimeout(function () { location.reload(); }, 1000);
+        } else {
+            setProgress(done, todo.length, '<span class="text-danger">' + done + ' uploaded, ' + (todo.length - done) + ' not uploaded.</span> ' +
+                'Fix or remove the files marked in red, then press Upload again - files already uploaded are not sent twice.');
+            btn.html('Upload remaining');
+        }
+    });
+
+    $('#uploadModal').on('hide.bs.modal', function (e) { if (uploading) e.preventDefault(); });
+    $('#uploadModal').on('hidden.bs.modal', function () {
+        if (anyUploaded) { location.reload(); return; }
+        items = []; batchAt = '';
         $('#uploadForm')[0].reset();
+        $list.empty(); $('#uploadSummary').empty(); $('#uploadProgress').hide().empty();
         $('.custom-file-label').text('Choose files');
-        $('#fileList').empty();
-        $("#uploadBtn").prop('disabled', false).html('Upload');
+        $('#uploadBtn').prop('disabled', false).html('Upload');
     });
+    window.addEventListener('beforeunload', function (e) { if (uploading) { e.preventDefault(); e.returnValue = ''; } });
 });
 </script>
 
@@ -1861,7 +1837,7 @@ $(document).ready(function() {
 
 <!-- Upload Modal -->
 <div class="modal fade" id="uploadModal" tabindex="-1" role="dialog" aria-labelledby="uploadModalLabel" aria-hidden="true">
-    <div class="modal-dialog" role="document">
+    <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">Upload Documents</h5>
@@ -1872,15 +1848,18 @@ $(document).ready(function() {
             <div class="modal-body">
                 <form id="uploadForm" enctype="multipart/form-data">
                     <div class="form-group">
-                        <label for="documentUpload">Select Documents (Max 10, JPG/PNG/PDF)</label>
+                        <label for="documentUpload">Select Documents (any number - JPG, PNG, PDF, ZIP, RAR, 7Z)</label>
                         <div class="custom-file">
-                            <input type="file" class="custom-file-input" id="documentUpload" name="documents[]" multiple accept=".jpg,.jpeg,.png,.pdf" required>
+                            <input type="file" class="custom-file-input" id="documentUpload" multiple accept=".jpg,.jpeg,.png,.pdf,.zip,.rar,.7z">
                             <label class="custom-file-label" for="documentUpload" data-browse="Browse">Choose files</label>
                         </div>
                         <small class="form-text text-muted">
-                            Hold Ctrl (or Cmd on Mac) to select multiple files, or tap and select multiple files on mobile
+                            Select as many files as you need (you can choose again to add more). Max size per file: <?php echo round(doc_limit_for('image') / 1048576); ?> MB for JPG/PNG/PDF, <?php echo round(doc_limit_for('archive') / 1048576); ?> MB for ZIP/RAR/7Z.
+                            For a very large set, put the files in one RAR/ZIP and upload that.
                         </small>
-                        <div id="fileList" class="mt-2 small"></div>
+                        <div id="uploadSummary" class="small mt-2"></div>
+                        <div id="uploadProgress" class="my-2" style="display:none;"></div>
+                        <div id="fileList" class="mt-2 small" style="max-height: 50vh; overflow-y: auto;"></div>
                     </div>
                     <input type="hidden" name="project_no" value="<?php echo htmlspecialchars($data['project_no']); ?>">
                     <input type="hidden" name="uploaded_by" value="<?php echo htmlspecialchars($userRole); ?>">
